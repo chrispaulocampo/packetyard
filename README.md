@@ -84,10 +84,3 @@ Clicking a product card shows its specifications. These are display-only text in
 
 The **Reset stock** button restores the starting stock (so does `npm run reset-stock`, with the server stopped).
 It is a demo helper: remove it before making the site public.
-
-## Known limits
-
-- Orders are processed one at a time in a single server process. Running several
-  servers would need file locking or a database.
-- No login, payment or order history. This is a class demo.
-- A Codespaces port is private by default. Keep it private: anyone who can reach it can place orders.
