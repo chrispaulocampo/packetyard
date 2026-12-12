@@ -2,6 +2,6 @@
   "name": "PacketYard (Node + GnuCOBOL)",
   "build": { "dockerfile": "Dockerfile" },
   "forwardPorts": [3000],
-  "portsAttributes": { "3000": { "label": "PacketYard", "onAutoForward": "openPreview" } },
+  "portsAttributes": { "3000": { "label": "PacketYard", "onAutoForward": "notify" } },
   "postCreateCommand": "npm run build"
 }

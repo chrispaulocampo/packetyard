@@ -12,7 +12,8 @@ npm start      # compiles the COBOL, then serves http://localhost:3000
 npm test       # 7 end-to-end tests: API + COBOL
 ```
 
-Open port 3000 from the **Ports** tab.
+In the **Ports** tab, right-click port 3000 and choose **Open in Browser**. The preview window inside
+the editor may only show an error icon.
 
 **Locally:** needs Node.js 20+ and GnuCOBOL (`cobc`). On Ubuntu/Debian: `sudo apt-get install gnucobol3`.
 
