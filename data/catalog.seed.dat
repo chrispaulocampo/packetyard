@@ -1,0 +1,10 @@
+SW-24G    24-Port Gigabit Managed Switch          Switching   0008950000015
+SW-48P    48-Port PoE+ Managed Switch             Switching   0032500000008
+RT-EDGE   Dual-WAN Edge Router                    Routing     0012400000010
+FW-100    Next-Gen Firewall Appliance             Security    0045900000005
+AP-AX     Wi-Fi 6 Ceiling Access Point            Wireless    0006750000025
+CB-C6     Cat6 UTP Cable, 305 m Box               Cabling     0004850000030
+SFP-10G   10G SFP+ SR Transceiver                 Optics      0001950000040
+PP-24     24-Port Cat6 Patch Panel                Cabling     0001600000020
+RK-12U    12U Wall-Mount Rack                     Racks       0005200000006
+UPS-1500  1500 VA Rackmount UPS                   Power       0018750000004

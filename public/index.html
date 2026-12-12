@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PacketYard | Network Equipment Store</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <div class="brand">Packet<span>Yard</span></div>
+    <p>Network equipment for offices, labs and server rooms</p>
+  </header>
+  <main>
+    <section>
+      <nav id="filters" aria-label="Categories"></nav>
+      <div id="products" class="grid"></div>
+    </section>
+    <aside>
+      <h2>Order summary</h2>
+      <div id="messages" role="status" aria-live="polite"></div>
+      <div id="summary"></div>
+      <button id="order" disabled>Place order</button>
+      <p class="note">5% off from ₱50,000 · 10% off from ₱150,000<br>
+        12% VAT added · Free shipping from ₱20,000, else ₱250</p>
+      <p class="note">All amounts are calculated by the COBOL backend. Demo store: no real payments.</p>
+    </aside>
+  </main>
+  <dialog id="specs" aria-label="Product specifications"></dialog>
+  <script src="app.js"></script>
+</body>
+</html>

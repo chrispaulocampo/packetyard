@@ -1,0 +1,15 @@
+{
+  "name": "packetyard",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Network equipment store: web UI, Node API and COBOL business logic",
+  "scripts": {
+    "build": "mkdir -p bin && cobc -x -free -o bin/shop cobol/shop.cob",
+    "prestart": "npm run build",
+    "start": "node server.js",
+    "pretest": "npm run build",
+    "test": "node --test test/shop.test.js",
+    "reset-stock": "rm -f data/catalog.dat data/catalog.dat.tmp"
+  },
+  "engines": { "node": ">=20" }
+}
