@@ -9,7 +9,7 @@ with a web UI, a REST API and a **COBOL backend that does all the business logic
 
 ```bash
 npm start      # compiles the COBOL, then serves http://localhost:3000
-npm test       # 7 end-to-end tests: API + COBOL
+npm test       # 8 end-to-end tests: API + COBOL
 ```
 
 In the **Ports** tab, right-click port 3000 and choose **Open in Browser**. The preview window inside
@@ -70,6 +70,7 @@ Clicking a product card shows its specifications. These are display-only text in
 | GET | `/api/products` | Product list |
 | POST | `/api/quote` | Totals, stock unchanged |
 | POST | `/api/orders` | Totals, stock reduced |
+| POST | `/api/reset` | Starting stock restored |
 
 `422` means COBOL rejected the order (see `errors`), `400` means the request itself was malformed.
 
@@ -81,7 +82,8 @@ Clicking a product card shows its specifications. These are display-only text in
 - VAT: 12% on the discounted amount (listed prices exclude VAT)
 - Shipping: free when the discounted amount is ₱20,000 or more, otherwise ₱250
 
-`npm run reset-stock` restores the starting stock.
+The **Reset stock** button restores the starting stock (so does `npm run reset-stock`, with the server stopped).
+It is a demo helper: remove it before making the site public.
 
 ## Known limits
 

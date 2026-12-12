@@ -86,6 +86,11 @@ const server = http.createServer(async (req, res) => {
       const { products, ok, ...summary } = runCobol(url === '/api/orders' ? 'ORDER' : 'QUOTE', items);
       return sendJson(res, ok ? 200 : 422, ok ? summary : { errors: summary.errors });
     }
+    // Demo helper: put the starting stock back
+    if (req.method === 'POST' && url === '/api/reset') {
+      fs.copyFileSync(SEED, CATALOG);
+      return sendJson(res, 200, { reset: true });
+    }
     // Static files (fixed list, so no path traversal)
     const file = url === '/' ? 'index.html' : url.slice(1);
     if (req.method === 'GET' && ['index.html', 'style.css', 'app.js'].includes(file)) {

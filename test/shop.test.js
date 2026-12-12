@@ -71,3 +71,10 @@ test('quote keeps stock, order reduces it, rejected order changes nothing', asyn
   await post('/api/orders', [{ code: 'RK-12U', qty: 1 }, { code: 'AP-AX', qty: 999 }]);
   assert.strictEqual(await stock('RK-12U'), 4);
 });
+
+test('reset puts the starting stock back', async () => {
+  await post('/api/orders', [{ code: 'SW-24G', qty: 1 }]);
+  assert.strictEqual(await stock('SW-24G'), 14);
+  assert.strictEqual((await fetch(base + '/api/reset', { method: 'POST' })).status, 200);
+  assert.strictEqual(await stock('SW-24G'), 15);
+});

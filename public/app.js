@@ -385,5 +385,21 @@ $('order').onclick = async () => {
   }
 };
 
+$('reset').onclick = async () => {
+  if (!confirm('Put all stock back to the starting amounts?')) return;
+  clearTimeout(timer);
+  latest++;
+  try {
+    const { ok, data } = await api('/api/reset', {});
+    if (!ok) return showMessages(data.errors);
+    quantities.clear();
+    clearSummary();
+    showMessages([], 'Stock has been reset.');
+    await loadProducts();
+  } catch {
+    showMessages([{ message: 'Cannot reach the server.' }]);
+  }
+};
+
 clearSummary();
 loadProducts().catch(() => showMessages([{ message: 'Cannot reach the server.' }]));
