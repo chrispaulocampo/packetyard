@@ -9,7 +9,7 @@ with a web UI, a REST API and a **COBOL backend that does all the business logic
 
 ```bash
 npm start      # compiles the COBOL, then serves http://localhost:3000
-npm test       # 8 end-to-end tests: API + COBOL
+npm test       # 9 end-to-end tests: API + COBOL
 ```
 
 In the **Ports** tab, right-click port 3000 and choose **Open in Browser**. The preview window inside
@@ -56,6 +56,8 @@ Browser (public/)  --HTTP/JSON-->  Node API (server.js)  --stdin-->  COBOL (cobo
 
 Clicking a product card shows its specifications. These are display-only text in `public/app.js`.
 
+**My orders** lists every checkout. COBOL appends each one to `data/orders.dat` and adds up the grand total.
+
 | File | Job |
 |---|---|
 | `public/` | UI: collects quantities and formats results. No arithmetic on money. |
@@ -68,6 +70,7 @@ Clicking a product card shows its specifications. These are display-only text in
 | Method | Path | Result |
 |---|---|---|
 | GET | `/api/products` | Product list |
+| GET | `/api/orders` | Past orders and grand total |
 | POST | `/api/quote` | Totals, stock unchanged |
 | POST | `/api/orders` | Totals, stock reduced |
 | POST | `/api/reset` | Starting stock restored |

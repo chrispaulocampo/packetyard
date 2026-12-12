@@ -1,6 +1,6 @@
 >>SOURCE FORMAT IS FREE
 *> PacketYard business logic. Node only passes text in and out.
-*> stdin : action (LIST, QUOTE, ORDER), then CODE|QTY lines, then END
+*> stdin : action (LIST, QUOTE, ORDER, HISTORY), then CODE|QTY lines, then END
 *> stdout: pipe-delimited records (PRODUCT, LINE, totals, ERR, STATUS)
 IDENTIFICATION DIVISION.
 PROGRAM-ID. SHOP.
@@ -11,6 +11,9 @@ FILE-CONTROL.
     SELECT CATALOG-FILE ASSIGN TO DYNAMIC WS-CATALOG-PATH
         ORGANIZATION IS LINE SEQUENTIAL
         FILE STATUS IS WS-FILE-STATUS.
+    SELECT OPTIONAL ORDER-FILE ASSIGN TO DYNAMIC WS-ORDERS-PATH
+        ORGANIZATION IS LINE SEQUENTIAL
+        FILE STATUS IS WS-ORDER-STATUS.
 
 DATA DIVISION.
 FILE SECTION.
@@ -21,6 +24,16 @@ FD  CATALOG-FILE.
     05 REC-CATEGORY    PIC X(12).
     05 REC-PRICE       PIC 9(7)V99.
     05 REC-STOCK       PIC 9(4).
+*> One "I" record per item bought, then one "T" record per order
+FD  ORDER-FILE.
+01  ORDER-RECORD.
+    05 ORD-TYPE        PIC X.
+    05 ORD-NO          PIC 9(5).
+    05 ORD-STAMP       PIC X(16).
+    05 ORD-CODE        PIC X(10).
+    05 ORD-NAME        PIC X(40).
+    05 ORD-QTY         PIC 9(6).
+    05 ORD-AMOUNT      PIC 9(11)V99.
 
 WORKING-STORAGE SECTION.
 *> Business rules
@@ -57,6 +70,17 @@ WORKING-STORAGE SECTION.
 01  WS-QTY             PIC 9(4).
 01  WS-DONE            PIC X VALUE "N".
 01  WS-ERRORS          PIC 9(3) VALUE 0.
+01  WS-ORDERS-PATH     PIC X(256).
+01  WS-ORDER-STATUS    PIC XX.
+01  WS-ORDER-EOF       PIC X VALUE "N".
+01  WS-NOW             PIC X(21).
+01  WS-LAST-NO         PIC 9(5) VALUE 0.
+01  WS-ORDER-COUNT     PIC 9(5) VALUE 0.
+01  WS-UNITS           PIC 9(6) VALUE 0.
+01  WS-ALL-UNITS       PIC 9(8) VALUE 0.
+01  WS-SPENT           PIC 9(13)V99 VALUE 0.
+01  ED-SPENT           PIC Z(12)9.99.
+01  ED-COUNT           PIC Z(7)9.
 01  WS-LINES           PIC 9(3) VALUE 0.
 01  I                  PIC 9(3).
 01  WS-FOUND           PIC 9(3).
@@ -82,6 +106,10 @@ MAIN-PARA.
     IF WS-CATALOG-PATH = SPACES
         MOVE "data/catalog.dat" TO WS-CATALOG-PATH
     END-IF
+    ACCEPT WS-ORDERS-PATH FROM ENVIRONMENT "ORDERS_FILE"
+    IF WS-ORDERS-PATH = SPACES
+        MOVE "data/orders.dat" TO WS-ORDERS-PATH
+    END-IF
     PERFORM LOAD-CATALOG
     ACCEPT WS-ACTION
     EVALUATE WS-ACTION
@@ -90,6 +118,8 @@ MAIN-PARA.
         WHEN "QUOTE"
         WHEN "ORDER"
             PERFORM PROCESS-ORDER
+        WHEN "HISTORY"
+            PERFORM LIST-ORDERS
         WHEN OTHER
             DISPLAY "ERR|BAD_ACTION|Unknown action"
             ADD 1 TO WS-ERRORS
@@ -155,6 +185,9 @@ PROCESS-ORDER.
         PERFORM COMPUTE-TOTALS
         IF WS-ACTION = "ORDER"
             PERFORM SAVE-STOCK
+            IF WS-ERRORS = 0
+                PERFORM SAVE-ORDER
+            END-IF
         END-IF
         IF WS-ERRORS = 0
             PERFORM PRINT-SUMMARY
@@ -285,6 +318,91 @@ SAVE-STOCK.
     IF WS-RC NOT = 0
         DISPLAY "ERR|SAVE|Could not save the order"
         ADD 1 TO WS-ERRORS
+    END-IF.
+
+*> Append the finished order to the history file
+SAVE-ORDER.
+    PERFORM FIND-LAST-ORDER
+    ADD 1 TO WS-LAST-NO
+    MOVE FUNCTION CURRENT-DATE TO WS-NOW
+    OPEN EXTEND ORDER-FILE
+    IF WS-ORDER-STATUS NOT = "00" AND WS-ORDER-STATUS NOT = "05"
+        DISPLAY "ERR|HISTORY|Stock saved, but the order was not recorded"
+        ADD 1 TO WS-ERRORS
+        EXIT PARAGRAPH
+    END-IF
+    MOVE WS-LAST-NO TO ORD-NO
+    STRING WS-NOW(1:4) "-" WS-NOW(5:2) "-" WS-NOW(7:2) " "
+        WS-NOW(9:2) ":" WS-NOW(11:2)
+        DELIMITED BY SIZE INTO ORD-STAMP
+    PERFORM VARYING I FROM 1 BY 1 UNTIL I > WS-COUNT
+        IF P-ORDERED(I) > 0
+            MOVE "I"          TO ORD-TYPE
+            MOVE P-CODE(I)    TO ORD-CODE
+            MOVE P-NAME(I)    TO ORD-NAME
+            MOVE P-ORDERED(I) TO ORD-QTY
+            ADD P-ORDERED(I)  TO WS-UNITS
+            COMPUTE ORD-AMOUNT = P-PRICE(I) * P-ORDERED(I)
+            WRITE ORDER-RECORD
+        END-IF
+    END-PERFORM
+    MOVE "T"       TO ORD-TYPE
+    MOVE SPACES    TO ORD-CODE ORD-NAME
+    MOVE WS-UNITS  TO ORD-QTY
+    MOVE WS-TOTAL  TO ORD-AMOUNT
+    WRITE ORDER-RECORD
+    CLOSE ORDER-FILE.
+
+FIND-LAST-ORDER.
+    OPEN INPUT ORDER-FILE
+    PERFORM UNTIL WS-ORDER-EOF = "Y"
+        READ ORDER-FILE
+            AT END
+                MOVE "Y" TO WS-ORDER-EOF
+            NOT AT END
+                IF ORD-NO > WS-LAST-NO
+                    MOVE ORD-NO TO WS-LAST-NO
+                END-IF
+        END-READ
+    END-PERFORM
+    CLOSE ORDER-FILE.
+
+*> Every past order, plus the grand totals
+LIST-ORDERS.
+    OPEN INPUT ORDER-FILE
+    IF WS-ORDER-STATUS NOT = "00" AND WS-ORDER-STATUS NOT = "05"
+        DISPLAY "ERR|HISTORY|Cannot read the order history"
+        ADD 1 TO WS-ERRORS
+        EXIT PARAGRAPH
+    END-IF
+    PERFORM UNTIL WS-ORDER-EOF = "Y"
+        READ ORDER-FILE
+            AT END
+                MOVE "Y" TO WS-ORDER-EOF
+            NOT AT END
+                PERFORM PRINT-HISTORY-RECORD
+        END-READ
+    END-PERFORM
+    CLOSE ORDER-FILE
+    MOVE WS-ORDER-COUNT TO ED-COUNT
+    DISPLAY "COUNT|" FUNCTION TRIM(ED-COUNT)
+    MOVE WS-ALL-UNITS TO ED-COUNT
+    DISPLAY "UNITS|" FUNCTION TRIM(ED-COUNT)
+    MOVE WS-SPENT TO ED-SPENT
+    DISPLAY "SPENT|" FUNCTION TRIM(ED-SPENT).
+
+PRINT-HISTORY-RECORD.
+    MOVE ORD-QTY TO ED-COUNT
+    MOVE ORD-AMOUNT TO ED-MONEY
+    IF ORD-TYPE = "I"
+        DISPLAY "ITEM|" ORD-NO "|" FUNCTION TRIM(ORD-NAME)
+            "|" FUNCTION TRIM(ED-COUNT) "|" FUNCTION TRIM(ED-MONEY)
+    ELSE
+        ADD 1 TO WS-ORDER-COUNT
+        ADD ORD-QTY TO WS-ALL-UNITS
+        ADD ORD-AMOUNT TO WS-SPENT
+        DISPLAY "PAST|" ORD-NO "|" ORD-STAMP
+            "|" FUNCTION TRIM(ED-MONEY)
     END-IF.
 
 PRINT-SUMMARY.

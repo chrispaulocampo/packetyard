@@ -72,6 +72,24 @@ test('quote keeps stock, order reduces it, rejected order changes nothing', asyn
   assert.strictEqual(await stock('RK-12U'), 4);
 });
 
+test('order history keeps every checkout and adds them up', async () => {
+  const history = async () => (await fetch(base + '/api/orders')).json();
+  const before = await history();
+  const first = (await post('/api/orders', [{ code: 'PP-24', qty: 2 }])).body;
+  await post('/api/quote', [{ code: 'PP-24', qty: 1 }]);
+  await post('/api/orders', [{ code: 'PP-24', qty: 99 }]);
+  await post('/api/orders', [{ code: 'CB-C6', qty: 1 }, { code: 'PP-24', qty: 1 }]);
+  const after = await history();
+  assert.strictEqual(after.count, before.count + 2);
+  assert.strictEqual(after.units, before.units + 4);
+  const [a, b] = after.orders.slice(-2);
+  assert.strictEqual(a.total, first.total);
+  assert.strictEqual(b.number, a.number + 1);
+  assert.strictEqual(b.items.length, 2);
+  const cents = (v) => Math.round(Number(v) * 100);
+  assert.strictEqual(cents(after.spent), cents(before.spent) + cents(a.total) + cents(b.total));
+});
+
 test('reset puts the starting stock back', async () => {
   await post('/api/orders', [{ code: 'SW-24G', qty: 1 }]);
   assert.strictEqual(await stock('SW-24G'), 14);

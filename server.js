@@ -9,6 +9,7 @@ const PORT = process.env.PORT || 3000;
 const PROGRAM = path.join(__dirname, 'bin', 'shop');
 const SEED = path.join(__dirname, 'data', 'catalog.seed.dat');
 const CATALOG = process.env.CATALOG_FILE || path.join(__dirname, 'data', 'catalog.dat');
+const ORDERS = process.env.ORDERS_FILE || path.join(path.dirname(CATALOG), 'orders.dat');
 const PUBLIC = path.join(__dirname, 'public');
 const TYPES = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript' };
 
@@ -23,13 +24,14 @@ function runCobol(action, items = []) {
     input,
     encoding: 'utf8',
     timeout: 5000,
-    env: { ...process.env, CATALOG_FILE: CATALOG },
+    env: { TZ: 'Asia/Manila', ...process.env, CATALOG_FILE: CATALOG, ORDERS_FILE: ORDERS },
   });
   return parse(output);
 }
 
 function parse(output) {
-  const result = { products: [], lines: [], errors: [], ok: false };
+  const result = { products: [], lines: [], errors: [], orders: [], ok: false };
+  let items = [];
   for (const row of output.split('\n')) {
     const [type, ...f] = row.trimEnd().split('|');
     if (type === 'PRODUCT') result.products.push({ code: f[0], name: f[1], category: f[2], price: f[3], stock: Number(f[4]) });
@@ -37,6 +39,11 @@ function parse(output) {
     else if (type === 'ERR') result.errors.push({ code: f[0], message: f[1] });
     else if (type === 'DISCOUNT') Object.assign(result, { discountPercent: Number(f[0]), discount: f[1] });
     else if (['SUBTOTAL', 'VAT', 'SHIPPING', 'TOTAL'].includes(type)) result[type.toLowerCase()] = f[0];
+    else if (type === 'ITEM') items.push({ name: f[1], qty: Number(f[2]), total: f[3] });
+    else if (type === 'PAST') {
+      result.orders.push({ number: Number(f[0]), date: f[1], total: f[2], items });
+      items = [];
+    } else if (['COUNT', 'UNITS', 'SPENT'].includes(type)) result[type.toLowerCase()] = f[0];
     else if (type === 'STATUS') result.ok = f[0] === 'OK';
   }
   return result;
@@ -80,10 +87,15 @@ const server = http.createServer(async (req, res) => {
       const r = runCobol('LIST');
       return sendJson(res, r.ok ? 200 : 500, r.ok ? { products: r.products } : { errors: r.errors });
     }
+    if (req.method === 'GET' && url === '/api/orders') {
+      const r = runCobol('HISTORY');
+      if (!r.ok) return sendJson(res, 500, { errors: r.errors });
+      return sendJson(res, 200, { orders: r.orders, count: Number(r.count), units: Number(r.units), spent: r.spent });
+    }
     if (req.method === 'POST' && (url === '/api/quote' || url === '/api/orders')) {
       const items = cleanItems(await readJson(req));
       if (!items) return sendJson(res, 400, { errors: [{ code: 'BAD_REQUEST', message: 'Invalid request' }] });
-      const { products, ok, ...summary } = runCobol(url === '/api/orders' ? 'ORDER' : 'QUOTE', items);
+      const { products, orders, ok, ...summary } = runCobol(url === '/api/orders' ? 'ORDER' : 'QUOTE', items);
       return sendJson(res, ok ? 200 : 422, ok ? summary : { errors: summary.errors });
     }
     // Demo helper: put the starting stock back

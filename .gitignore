@@ -2,3 +2,4 @@ bin/
 node_modules/
 data/catalog.dat
 data/catalog.dat.tmp
+data/orders.dat

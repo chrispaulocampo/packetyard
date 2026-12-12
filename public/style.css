@@ -39,3 +39,11 @@ dialog h2 { margin-top:4px; margin-bottom:4px; font-size:20px; }
 dt { color:var(--muted); font-size:12px; margin-top:8px; } dd { margin:0; }
 .close { margin-bottom:20px; padding:8px 18px; border-radius:8px; border:1px solid var(--line); background:var(--bg); color:var(--text); cursor:pointer; }
 #reset { width:100%; padding:9px; margin-top:8px; border-radius:8px; border:1px solid var(--line); background:transparent; color:var(--muted); cursor:pointer; }
+header { position:relative; }
+#history-button { position:absolute; right:24px; top:28px; padding:9px 16px; border-radius:8px; border:1px solid var(--accent); background:transparent; color:var(--accent); font-weight:700; cursor:pointer; }
+#history h2 { margin-top:20px; }
+.past { border-top:1px solid var(--line); margin-top:12px; }
+.past h3 { font-size:14px; color:var(--accent); margin:12px 0 4px; }
+.strong { font-weight:700; }
+@media (max-width:800px) { header p { padding-right:0; } #history-button { position:static; margin-top:10px; } }
+dialog > .row { margin-left:20px; margin-right:20px; }

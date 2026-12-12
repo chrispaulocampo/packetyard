@@ -385,6 +385,38 @@ $('order').onclick = async () => {
   }
 };
 
+async function showHistory() {
+  try {
+    const { ok, data } = await api('/api/orders');
+    if (!ok) return showMessages(data.errors);
+    const close = el('button', 'close', 'Close');
+    close.onclick = () => $('history').close();
+    const orders = [...data.orders].reverse().map((o) => {
+      const box = el('section', 'past');
+      box.append(
+        el('h3', '', `Order #${o.number} · ${o.date}`),
+        ...o.items.map((i) => row(`${i.qty} × ${i.name}`, peso(i.total))),
+        row('Paid (with discount, VAT, shipping)', peso(o.total), 'row strong'),
+      );
+      return box;
+    });
+    $('history').replaceChildren(
+      el('h2', '', 'My orders'),
+      ...(orders.length ? orders : [el('p', 'note', 'No orders yet.')]),
+      row('Orders placed', data.count),
+      row('Items bought', data.units),
+      row('Grand total', peso(data.spent), 'row total'),
+      close,
+    );
+    $('history').showModal();
+  } catch {
+    showMessages([{ message: 'Cannot reach the server.' }]);
+  }
+}
+
+$('history-button').onclick = showHistory;
+$('history').onclick = (e) => { if (e.target === $('history')) $('history').close(); };
+
 $('reset').onclick = async () => {
   if (!confirm('Put all stock back to the starting amounts?')) return;
   clearTimeout(timer);
