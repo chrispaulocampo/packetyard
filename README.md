@@ -33,7 +33,7 @@ Browser (public/)  --HTTP/JSON-->  Node API (server.js)  --stdin-->  COBOL (cobo
 
 1. The page calls `GET /api/products`. Node runs the COBOL program with `LIST`,
    and COBOL reads the catalog file.
-2. When you type a quantity, the page calls `POST /api/quote`:
+2. When you press **Add to cart** (or **Remove**), the page calls `POST /api/quote`:
    `{"items":[{"code":"PP-24","qty":"2"}]}`
 3. Node writes plain text to the COBOL program:
    ```
@@ -52,7 +52,7 @@ Browser (public/)  --HTTP/JSON-->  Node API (server.js)  --stdin-->  COBOL (cobo
    STATUS|OK
    ```
 5. Node turns those lines into JSON and the page displays them.
-6. **Place order** calls `POST /api/orders`, which runs the same checks and then saves the new stock.
+6. Submitting the payment reference calls `POST /api/orders`, which runs the same checks and then saves the new stock.
 
 Clicking a product card shows its specifications. These are display-only text in `public/app.js`.
 
@@ -60,7 +60,7 @@ Clicking a product card shows its specifications. These are display-only text in
 
 ## Checkout and receipt
 
-**Proceed to checkout** shows the amount and a payment QR, takes a reference number, then shows a printable receipt.
+**Proceed to checkout** (in the cart, or in **My orders**) shows the amount and a payment QR, takes a reference number, then shows a printable receipt.
 Put your own QR image at `public/qr.png` (or `.jpg`). It is git-ignored so it is not published.
 This is a demo: COBOL checks the reference format and blocks reuse, but **nothing verifies that money was received**.
 

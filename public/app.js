@@ -1,11 +1,10 @@
 // UI only: collects choices, calls the API, and displays what COBOL returns.
 const $ = (id) => document.getElementById(id);
-const quantities = new Map(); // product code -> text typed by the customer
+const cart = new Map(); // product code -> quantity
 let products = [];
 let category = 'All';
-let latest = 0;
-let quoted; // last totals COBOL returned // ignores replies that arrive out of date
-let timer;
+let quoted; // last totals COBOL returned for the cart
+let queue = Promise.resolve(); // cart changes run one at a time
 
 const peso = (value) =>
   '₱' + Number(value).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -257,7 +256,7 @@ async function api(url, body) {
   return { ok: res.ok, data: await res.json() };
 }
 
-const selectedItems = () => [...quantities].map(([code, qty]) => ({ code, qty }));
+const selectedItems = (map = cart) => [...map].map(([code, qty]) => ({ code, qty }));
 
 async function loadProducts() {
   const { ok, data } = await api('/api/products');
@@ -280,23 +279,20 @@ function renderFilters() {
 function renderProducts() {
   const shown = products.filter((p) => category === 'All' || p.category === category);
   $('products').replaceChildren(...shown.map((p) => {
-    const card = el('article', quantities.has(p.code) ? 'card selected' : 'card');
+    const card = el('article', cart.has(p.code) ? 'card selected' : 'card');
     const input = el('input');
     input.type = 'text';
     input.inputMode = 'numeric';
-    input.placeholder = '0';
-    input.value = quantities.get(p.code) ?? '';
+    input.placeholder = '1';
     input.disabled = p.stock === 0;
-    input.oninput = () => {
-      const value = input.value.trim();
-      if (value === '' || value === '0') quantities.delete(p.code);
-      else quantities.set(p.code, value);
-      card.classList.toggle('selected', quantities.has(p.code));
-      scheduleQuote();
-    };
+    const add = el('button', 'add', 'Add to cart');
+    add.type = 'button';
+    add.disabled = p.stock === 0;
+    add.onclick = () => addToCart(p, input.value);
+    input.onkeydown = (e) => { if (e.key === 'Enter') add.onclick(); };
     const view = el('button', 'view', 'View specs');
     view.type = 'button';
-    card.onclick = (e) => { if (!e.target.closest('label')) showSpecs(p); };
+    card.onclick = (e) => { if (!e.target.closest('label, .add')) showSpecs(p); };
     const label = el('label', '', 'Quantity');
     label.append(input);
     card.append(
@@ -307,6 +303,8 @@ function renderProducts() {
       el('div', 'stock', p.stock ? `${p.stock} available · ${p.code}` : 'Out of stock'),
       view,
       label,
+      add,
+      ...(cart.has(p.code) ? [el('div', 'in-cart', `In cart: ${cart.get(p.code)}`)] : []),
     );
     return card;
   }));
@@ -327,49 +325,6 @@ function row(label, value, className = 'row', detail) {
   return node;
 }
 
-function renderSummary(s) {
-  $('summary').replaceChildren(
-    ...s.lines.map((l) => row(l.name, peso(l.total), 'row', `${l.qty} × ${peso(l.price)}`)),
-    row('Subtotal', peso(s.subtotal)),
-    row(`Discount (${s.discountPercent}%)`, '- ' + peso(s.discount)),
-    row('VAT (12%)', peso(s.vat)),
-    row('Shipping', peso(s.shipping)),
-    row('Total', peso(s.total), 'row total'),
-  );
-}
-
-function clearSummary() {
-  $('summary').replaceChildren(el('p', 'note', 'Enter a quantity to see your total.'));
-  $('order').disabled = true;
-}
-
-function scheduleQuote() {
-  clearTimeout(timer);
-  $('order').disabled = true;
-  const id = ++latest;
-  timer = setTimeout(() => quote(id), 250);
-}
-
-async function quote(id) {
-  showMessages();
-  if (quantities.size === 0) return clearSummary();
-  try {
-    const { ok, data } = await api('/api/quote', { items: selectedItems() });
-    if (id !== latest) return;
-    if (!ok) { clearSummary(); return showMessages(data.errors); }
-    quoted = data;
-    renderSummary(data);
-    $('order').disabled = false;
-  } catch {
-    clearSummary();
-    showMessages([{ message: 'Cannot reach the server.' }]);
-  }
-}
-
-// Clicking the dark area around the window closes it
-$('specs').onclick = (e) => { if (e.target === $('specs')) $('specs').close(); };
-
-// Checkout: step 1 shows the QR, step 2 shows the receipt
 function totalRows(s) {
   return [
     ...s.lines.map((l) => row(l.name, peso(l.total), 'row', `${l.qty} × ${peso(l.price)}`)),
@@ -381,6 +336,64 @@ function totalRows(s) {
   ];
 }
 
+function showCartCount() {
+  const units = [...cart.values()].reduce((sum, qty) => sum + Number(qty), 0);
+  $('history-button').textContent = units ? `My orders · Cart (${units})` : 'My orders';
+}
+
+function renderSummary(s) {
+  const rows = totalRows(s);
+  s.lines.forEach((line, i) => {
+    const remove = el('button', 'remove', 'Remove');
+    remove.type = 'button';
+    remove.onclick = () => changeCart((next) => next.delete(line.code), `Removed ${line.name}.`);
+    rows[i].firstChild.append(remove);
+  });
+  $('summary').replaceChildren(...rows);
+  $('order').disabled = false;
+  showCartCount();
+}
+
+function clearSummary() {
+  quoted = undefined;
+  $('summary').replaceChildren(el('p', 'note', 'Your cart is empty.'));
+  $('order').disabled = true;
+  showCartCount();
+}
+
+// COBOL checks the new cart first. If it says no, the cart stays as it was.
+function changeCart(change, message) {
+  queue = queue.then(async () => {
+    const next = new Map(cart);
+    change(next);
+    let data;
+    if (next.size) {
+      const reply = await api('/api/quote', { items: selectedItems(next) });
+      if (!reply.ok) return showMessages(reply.data.errors);
+      data = reply.data;
+    }
+    cart.clear();
+    next.forEach((qty, code) => cart.set(code, qty));
+    if (data) { quoted = data; renderSummary(data); } else clearSummary();
+    renderProducts();
+    showMessages([], message);
+  }).catch(() => showMessages([{ message: 'Cannot reach the server.' }]));
+  return queue;
+}
+
+function addToCart(p, typed) {
+  const amount = typed.trim() || '1';
+  return changeCart((next) => {
+    // Anything that is not a positive whole number goes to COBOL as typed, to be rejected
+    const valid = /^[0-9]+$/.test(amount) && Number(amount) > 0;
+    next.set(p.code, valid ? String(Number(next.get(p.code) ?? 0) + Number(amount)) : amount);
+  }, `Added ${p.name} to your cart.`);
+}
+
+// Clicking the dark area around the window closes it
+$('specs').onclick = (e) => { if (e.target === $('specs')) $('specs').close(); };
+
+// Checkout: step 1 shows the QR, step 2 shows the receipt
 function showPayment() {
   const qr = el('img', 'qr');
   qr.alt = 'Payment QR code';
@@ -403,7 +416,7 @@ function showPayment() {
         return;
       }
       showReceipt(data);
-      quantities.clear();
+      cart.clear();
       clearSummary();
       await loadProducts();
     } catch {
@@ -458,7 +471,11 @@ async function showHistory() {
       );
       return box;
     });
+    const checkout = el('button', 'primary', 'Proceed to checkout');
+    checkout.onclick = () => { $('history').close(); showPayment(); };
     $('history').replaceChildren(
+      el('h2', '', 'My cart (not yet paid)'),
+      ...(quoted ? [...totalRows(quoted), checkout] : [el('p', 'note', 'Your cart is empty.')]),
       el('h2', '', 'My orders'),
       ...(orders.length ? orders : [el('p', 'note', 'No orders yet.')]),
       row('Orders placed', data.count),
@@ -477,12 +494,11 @@ $('history').onclick = (e) => { if (e.target === $('history')) $('history').clos
 
 $('reset').onclick = async () => {
   if (!confirm('Put all stock back to the starting amounts?')) return;
-  clearTimeout(timer);
-  latest++;
+  await queue;
   try {
     const { ok, data } = await api('/api/reset', {});
     if (!ok) return showMessages(data.errors);
-    quantities.clear();
+    cart.clear();
     clearSummary();
     showMessages([], 'Stock has been reset.');
     await loadProducts();
