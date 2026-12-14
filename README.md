@@ -9,7 +9,7 @@ with a web UI, a REST API and a **COBOL backend that does all the business logic
 
 ```bash
 npm start      # compiles the COBOL, then serves http://localhost:3000
-npm test       # 9 end-to-end tests: API + COBOL
+npm test       # 10 end-to-end tests: API + COBOL
 ```
 
 In the **Ports** tab, right-click port 3000 and choose **Open in Browser**. The preview window inside
@@ -57,6 +57,12 @@ Browser (public/)  --HTTP/JSON-->  Node API (server.js)  --stdin-->  COBOL (cobo
 Clicking a product card shows its specifications. These are display-only text in `public/app.js`.
 
 **My orders** lists every checkout. COBOL appends each one to `data/orders.dat` and adds up the grand total.
+
+## Checkout and receipt
+
+**Proceed to checkout** shows the amount and a payment QR, takes a reference number, then shows a printable receipt.
+Put your own QR image at `public/qr.png` (or `.jpg`). It is git-ignored so it is not published.
+This is a demo: COBOL checks the reference format and blocks reuse, but **nothing verifies that money was received**.
 
 | File | Job |
 |---|---|

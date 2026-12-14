@@ -3,7 +3,8 @@ const $ = (id) => document.getElementById(id);
 const quantities = new Map(); // product code -> text typed by the customer
 let products = [];
 let category = 'All';
-let latest = 0; // ignores replies that arrive out of date
+let latest = 0;
+let quoted; // last totals COBOL returned // ignores replies that arrive out of date
 let timer;
 
 const peso = (value) =>
@@ -356,6 +357,7 @@ async function quote(id) {
     const { ok, data } = await api('/api/quote', { items: selectedItems() });
     if (id !== latest) return;
     if (!ok) { clearSummary(); return showMessages(data.errors); }
+    quoted = data;
     renderSummary(data);
     $('order').disabled = false;
   } catch {
@@ -367,23 +369,78 @@ async function quote(id) {
 // Clicking the dark area around the window closes it
 $('specs').onclick = (e) => { if (e.target === $('specs')) $('specs').close(); };
 
-$('order').onclick = async () => {
-  $('order').disabled = true;
-  latest++;
-  try {
-    const { ok, data } = await api('/api/orders', { items: selectedItems() });
-    if (!ok) {
-      showMessages(data.errors);
-    } else {
-      renderSummary(data);
+// Checkout: step 1 shows the QR, step 2 shows the receipt
+function totalRows(s) {
+  return [
+    ...s.lines.map((l) => row(l.name, peso(l.total), 'row', `${l.qty} × ${peso(l.price)}`)),
+    row('Subtotal', peso(s.subtotal)),
+    row(`Discount (${s.discountPercent}%)`, '- ' + peso(s.discount)),
+    row('VAT (12%)', peso(s.vat)),
+    row('Shipping', peso(s.shipping)),
+    row('Total', peso(s.total), 'row total'),
+  ];
+}
+
+function showPayment() {
+  const qr = el('img', 'qr');
+  qr.alt = 'Payment QR code';
+  qr.onerror = () => qr.replaceWith(el('p', 'qr-missing', 'No QR yet. Add your image as public/qr.png'));
+  qr.src = '/qr';
+  const input = el('input', 'ref');
+  input.maxLength = 20;
+  input.placeholder = 'Reference number';
+  const error = el('p', 'error');
+  const pay = el('button', 'primary', 'Submit payment reference');
+  const back = el('button', 'close', 'Back to store');
+  back.onclick = () => $('checkout').close();
+  pay.onclick = async () => {
+    pay.disabled = true;
+    try {
+      const { ok, data } = await api('/api/orders', { items: selectedItems(), reference: input.value.trim() });
+      if (!ok) {
+        error.textContent = data.errors.map((e) => e.message).join('. ');
+        pay.disabled = false;
+        return;
+      }
+      showReceipt(data);
       quantities.clear();
-      showMessages([], 'Order placed. Stock has been updated.');
+      clearSummary();
+      await loadProducts();
+    } catch {
+      error.textContent = 'Cannot reach the server. Check My orders before trying again.';
     }
-    await loadProducts();
-  } catch {
-    showMessages([{ message: 'Cannot reach the server. Check your stock before ordering again.' }]);
-  }
-};
+  };
+  $('checkout').replaceChildren(
+    el('h2', '', 'Payment'),
+    ...totalRows(quoted),
+    el('p', 'note demo', 'Class demo: do not send real money.'),
+    qr,
+    input,
+    error,
+    pay,
+    back,
+  );
+  $('checkout').showModal();
+}
+
+function showReceipt(s) {
+  const print = el('button', 'primary', 'Print receipt');
+  print.onclick = () => window.print();
+  const done = el('button', 'close', 'Done');
+  done.onclick = () => $('checkout').close();
+  $('checkout').replaceChildren(
+    el('h2', '', 'PacketYard receipt'),
+    row('Order', `#${s.receipt.number}`),
+    row('Date', s.receipt.date),
+    row('Payment reference', s.receipt.reference),
+    ...totalRows(s),
+    el('p', 'note demo', 'Demo receipt, not an official receipt. Payment is not verified.'),
+    print,
+    done,
+  );
+}
+
+$('order').onclick = showPayment;
 
 async function showHistory() {
   try {
@@ -395,6 +452,7 @@ async function showHistory() {
       const box = el('section', 'past');
       box.append(
         el('h3', '', `Order #${o.number} · ${o.date}`),
+        ...(o.reference ? [el('p', 'note', `Ref: ${o.reference}`)] : []),
         ...o.items.map((i) => row(`${i.qty} × ${i.name}`, peso(i.total))),
         row('Paid (with discount, VAT, shipping)', peso(o.total), 'row strong'),
       );

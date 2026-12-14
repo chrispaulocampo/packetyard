@@ -1,6 +1,6 @@
 >>SOURCE FORMAT IS FREE
 *> PacketYard business logic. Node only passes text in and out.
-*> stdin : action (LIST, QUOTE, ORDER, HISTORY), then CODE|QTY lines, then END
+*> stdin : action (LIST, QUOTE, ORDER, HISTORY); ORDER also sends PAY|reference, then CODE|QTY lines, then END
 *> stdout: pipe-delimited records (PRODUCT, LINE, totals, ERR, STATUS)
 IDENTIFICATION DIVISION.
 PROGRAM-ID. SHOP.
@@ -34,6 +34,7 @@ FD  ORDER-FILE.
     05 ORD-NAME        PIC X(40).
     05 ORD-QTY         PIC 9(6).
     05 ORD-AMOUNT      PIC 9(11)V99.
+    05 ORD-REF         PIC X(20).
 
 WORKING-STORAGE SECTION.
 *> Business rules
@@ -75,6 +76,12 @@ WORKING-STORAGE SECTION.
 01  WS-ORDER-EOF       PIC X VALUE "N".
 01  WS-NOW             PIC X(21).
 01  WS-LAST-NO         PIC 9(5) VALUE 0.
+01  WS-STAMP           PIC X(16).
+01  WS-PAY-REF         PIC X(40) VALUE SPACES.
+01  WS-REF-LEN         PIC 9(3) VALUE 0.
+01  WS-REF-BAD         PIC X VALUE "N".
+01  WS-REF-USED        PIC X VALUE "N".
+01  J                  PIC 9(3).
 01  WS-ORDER-COUNT     PIC 9(5) VALUE 0.
 01  WS-UNITS           PIC 9(6) VALUE 0.
 01  WS-ALL-UNITS       PIC 9(8) VALUE 0.
@@ -174,7 +181,12 @@ PROCESS-ORDER.
         IF WS-INPUT = "END" OR WS-INPUT = SPACES
             MOVE "Y" TO WS-DONE
         ELSE
-            PERFORM ADD-ITEM
+            IF WS-INPUT(1:4) = "PAY|"
+                MOVE FUNCTION UPPER-CASE(FUNCTION TRIM(WS-INPUT(5:)))
+                    TO WS-PAY-REF
+            ELSE
+                PERFORM ADD-ITEM
+            END-IF
         END-IF
     END-PERFORM
     IF WS-LINES = 0 AND WS-ERRORS = 0
@@ -184,6 +196,9 @@ PROCESS-ORDER.
     IF WS-ERRORS = 0
         PERFORM COMPUTE-TOTALS
         IF WS-ACTION = "ORDER"
+            PERFORM CHECK-PAYMENT
+        END-IF
+        IF WS-ACTION = "ORDER" AND WS-ERRORS = 0
             PERFORM SAVE-STOCK
             IF WS-ERRORS = 0
                 PERFORM SAVE-ORDER
@@ -320,9 +335,38 @@ SAVE-STOCK.
         ADD 1 TO WS-ERRORS
     END-IF.
 
+*> A reference is 6 to 20 letters or digits and can be used once.
+*> This does NOT prove that money was received.
+CHECK-PAYMENT.
+    IF WS-PAY-REF NOT = SPACES
+        COMPUTE WS-REF-LEN =
+            FUNCTION LENGTH(FUNCTION TRIM(WS-PAY-REF))
+    END-IF
+    IF WS-REF-LEN < 6 OR WS-REF-LEN > 20
+        MOVE "Y" TO WS-REF-BAD
+    ELSE
+        PERFORM VARYING J FROM 1 BY 1 UNTIL J > WS-REF-LEN
+            IF WS-PAY-REF(J:1) = SPACE
+                OR (WS-PAY-REF(J:1) IS NOT NUMERIC
+                    AND WS-PAY-REF(J:1) IS NOT ALPHABETIC)
+                MOVE "Y" TO WS-REF-BAD
+            END-IF
+        END-PERFORM
+    END-IF
+    IF WS-REF-BAD = "Y"
+        DISPLAY "ERR|BAD_REF|Enter the payment reference "
+            "(6 to 20 letters or digits)"
+        ADD 1 TO WS-ERRORS
+        EXIT PARAGRAPH
+    END-IF
+    PERFORM FIND-LAST-ORDER
+    IF WS-REF-USED = "Y"
+        DISPLAY "ERR|USED_REF|That payment reference was already used"
+        ADD 1 TO WS-ERRORS
+    END-IF.
+
 *> Append the finished order to the history file
 SAVE-ORDER.
-    PERFORM FIND-LAST-ORDER
     ADD 1 TO WS-LAST-NO
     MOVE FUNCTION CURRENT-DATE TO WS-NOW
     OPEN EXTEND ORDER-FILE
@@ -335,9 +379,11 @@ SAVE-ORDER.
     STRING WS-NOW(1:4) "-" WS-NOW(5:2) "-" WS-NOW(7:2) " "
         WS-NOW(9:2) ":" WS-NOW(11:2)
         DELIMITED BY SIZE INTO ORD-STAMP
+    MOVE ORD-STAMP TO WS-STAMP
     PERFORM VARYING I FROM 1 BY 1 UNTIL I > WS-COUNT
         IF P-ORDERED(I) > 0
             MOVE "I"          TO ORD-TYPE
+            MOVE SPACES       TO ORD-REF
             MOVE P-CODE(I)    TO ORD-CODE
             MOVE P-NAME(I)    TO ORD-NAME
             MOVE P-ORDERED(I) TO ORD-QTY
@@ -347,6 +393,7 @@ SAVE-ORDER.
         END-IF
     END-PERFORM
     MOVE "T"       TO ORD-TYPE
+    MOVE WS-PAY-REF TO ORD-REF
     MOVE SPACES    TO ORD-CODE ORD-NAME
     MOVE WS-UNITS  TO ORD-QTY
     MOVE WS-TOTAL  TO ORD-AMOUNT
@@ -362,6 +409,9 @@ FIND-LAST-ORDER.
             NOT AT END
                 IF ORD-NO > WS-LAST-NO
                     MOVE ORD-NO TO WS-LAST-NO
+                END-IF
+                IF ORD-TYPE = "T" AND ORD-REF = WS-PAY-REF
+                    MOVE "Y" TO WS-REF-USED
                 END-IF
         END-READ
     END-PERFORM
@@ -402,7 +452,7 @@ PRINT-HISTORY-RECORD.
         ADD ORD-QTY TO WS-ALL-UNITS
         ADD ORD-AMOUNT TO WS-SPENT
         DISPLAY "PAST|" ORD-NO "|" ORD-STAMP
-            "|" FUNCTION TRIM(ED-MONEY)
+            "|" FUNCTION TRIM(ED-MONEY) "|" FUNCTION TRIM(ORD-REF)
     END-IF.
 
 PRINT-SUMMARY.
@@ -429,4 +479,8 @@ PRINT-SUMMARY.
     MOVE WS-SHIPPING TO ED-MONEY
     DISPLAY "SHIPPING|" FUNCTION TRIM(ED-MONEY)
     MOVE WS-TOTAL TO ED-MONEY
-    DISPLAY "TOTAL|" FUNCTION TRIM(ED-MONEY).
+    DISPLAY "TOTAL|" FUNCTION TRIM(ED-MONEY)
+    IF WS-ACTION = "ORDER"
+        DISPLAY "RECEIPT|" WS-LAST-NO "|" WS-STAMP
+            "|" FUNCTION TRIM(WS-PAY-REF)
+    END-IF.

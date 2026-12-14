@@ -16,8 +16,9 @@ test.before(() => new Promise((done) => server.listen(0, () => {
 })));
 test.after(() => { server.close(); fs.rmSync(dir, { recursive: true, force: true }); });
 
-const post = async (url, items) => {
-  const res = await fetch(base + url, { method: 'POST', body: JSON.stringify({ items }) });
+let refs = 100000; // a fresh payment reference for every request
+const post = async (url, items, reference = `TEST${refs++}`) => {
+  const res = await fetch(base + url, { method: 'POST', body: JSON.stringify({ items, reference }) });
   return { status: res.status, body: await res.json() };
 };
 const stock = async (code) =>
@@ -88,6 +89,22 @@ test('order history keeps every checkout and adds them up', async () => {
   assert.strictEqual(b.items.length, 2);
   const cents = (v) => Math.round(Number(v) * 100);
   assert.strictEqual(cents(after.spent), cents(before.spent) + cents(a.total) + cents(b.total));
+});
+
+test('payment reference is required, checked and used only once', async () => {
+  const item = [{ code: 'AP-AX', qty: 1 }];
+  const before = await stock('AP-AX');
+  for (const bad of ['', '12345', '123 4567', 'abc-12345', 'x'.repeat(21)]) {
+    const { status, body } = await post('/api/orders', item, bad);
+    assert.strictEqual(status, 422, `reference "${bad}"`);
+    assert.strictEqual(body.errors[0].code, 'BAD_REF');
+  }
+  assert.strictEqual((await post('/api/orders', item, '1\nPP-24|5')).status, 400);
+  assert.strictEqual(await stock('AP-AX'), before);
+  const ok = await post('/api/orders', item, '9001234567890');
+  assert.strictEqual(ok.body.receipt.reference, '9001234567890');
+  assert.strictEqual((await post('/api/orders', item, '9001234567890')).body.errors[0].code, 'USED_REF');
+  assert.strictEqual(await stock('AP-AX'), before - 1);
 });
 
 test('reset puts the starting stock back', async () => {

@@ -18,8 +18,8 @@ if (!fs.existsSync(CATALOG)) fs.copyFileSync(SEED, CATALOG);
 
 // Synchronous on purpose: one COBOL run at a time, so two orders
 // cannot both take the last item
-function runCobol(action, items = []) {
-  const input = [action, ...items.map((i) => `${i.code}|${i.qty}`), 'END'].join('\n') + '\n';
+function runCobol(action, items = [], extra = []) {
+  const input = [action, ...items.map((i) => `${i.code}|${i.qty}`), ...extra, 'END'].join('\n') + '\n';
   const output = execFileSync(PROGRAM, {
     input,
     encoding: 'utf8',
@@ -41,15 +41,19 @@ function parse(output) {
     else if (['SUBTOTAL', 'VAT', 'SHIPPING', 'TOTAL'].includes(type)) result[type.toLowerCase()] = f[0];
     else if (type === 'ITEM') items.push({ name: f[1], qty: Number(f[2]), total: f[3] });
     else if (type === 'PAST') {
-      result.orders.push({ number: Number(f[0]), date: f[1], total: f[2], items });
+      result.orders.push({ number: Number(f[0]), date: f[1], total: f[2], reference: f[3] || '', items });
       items = [];
     } else if (['COUNT', 'UNITS', 'SPENT'].includes(type)) result[type.toLowerCase()] = f[0];
+    else if (type === 'RECEIPT') result.receipt = { number: Number(f[0]), date: f[1], reference: f[2] };
     else if (type === 'STATUS') result.ok = f[0] === 'OK';
   }
   return result;
 }
 
 // Only protects the line-based protocol. Business validation is COBOL's job.
+// Printable characters only, so a value cannot add protocol lines
+const unsafe = (v) => v.length > 30 || /[|]|[^\x20-\x7e]/.test(v);
+
 function cleanItems(body) {
   if (!body || !Array.isArray(body.items) || body.items.length > 50) return null;
   const items = [];
@@ -93,15 +97,27 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { orders: r.orders, count: Number(r.count), units: Number(r.units), spent: r.spent });
     }
     if (req.method === 'POST' && (url === '/api/quote' || url === '/api/orders')) {
-      const items = cleanItems(await readJson(req));
-      if (!items) return sendJson(res, 400, { errors: [{ code: 'BAD_REQUEST', message: 'Invalid request' }] });
-      const { products, orders, ok, ...summary } = runCobol(url === '/api/orders' ? 'ORDER' : 'QUOTE', items);
+      const body = await readJson(req);
+      const items = cleanItems(body);
+      const reference = String(body?.reference ?? '');
+      if (!items || unsafe(reference)) return sendJson(res, 400, { errors: [{ code: 'BAD_REQUEST', message: 'Invalid request' }] });
+      const { products, orders, ok, ...summary } = url === '/api/orders'
+        ? runCobol('ORDER', items, [`PAY|${reference}`])
+        : runCobol('QUOTE', items);
       return sendJson(res, ok ? 200 : 422, ok ? summary : { errors: summary.errors });
     }
     // Demo helper: put the starting stock back
     if (req.method === 'POST' && url === '/api/reset') {
       fs.copyFileSync(SEED, CATALOG);
       return sendJson(res, 200, { reset: true });
+    }
+    // Your payment QR image. It is git-ignored, so it is never published.
+    if (req.method === 'GET' && url === '/qr') {
+      const name = ['qr.png', 'qr.jpg', 'qr.jpeg'].find((f) => fs.existsSync(path.join(PUBLIC, f)));
+      if (name) {
+        res.writeHead(200, { 'Content-Type': name.endsWith('png') ? 'image/png' : 'image/jpeg', 'Cache-Control': 'no-store' });
+        return res.end(fs.readFileSync(path.join(PUBLIC, name)));
+      }
     }
     // Static files (fixed list, so no path traversal)
     const file = url === '/' ? 'index.html' : url.slice(1);

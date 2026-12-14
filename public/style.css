@@ -47,3 +47,17 @@ header { position:relative; }
 .strong { font-weight:700; }
 @media (max-width:800px) { header p { padding-right:0; } #history-button { position:static; margin-top:10px; } }
 dialog > .row { margin-left:20px; margin-right:20px; }
+dialog > .note, dialog > .error { margin-top:10px; margin-bottom:10px; }
+.qr { display:block; width:240px; max-width:calc(100% - 40px); margin:12px auto; background:#fff; padding:8px; border-radius:8px; }
+.qr-missing { border:1px dashed var(--muted); border-radius:8px; padding:40px 16px; text-align:center; color:var(--muted); }
+dialog > .ref { width:calc(100% - 40px); }
+.primary { display:block; width:calc(100% - 40px); padding:11px; margin-top:8px; margin-bottom:8px; border:0; border-radius:8px; background:var(--accent); color:#04261d; font-weight:800; cursor:pointer; }
+.demo { font-weight:700; }
+@media print {
+  :root { --bg:#fff; --card:#fff; --line:#999; --text:#000; --muted:#333; --accent:#000; }
+  body > :not(#checkout) { display:none; }
+  #checkout { position:static; max-height:none; margin:0 auto; border:0; }
+  #checkout button { display:none; }
+}
+#checkout::backdrop { background:rgba(0,0,0,.7); }
+@media print { #checkout::backdrop { background:#fff; } }
